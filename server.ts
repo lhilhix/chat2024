@@ -118,12 +118,46 @@ function extractGroundingChunks(steps: any[] | undefined): any[] {
 }
 
 function getHttpErrorInfo(err: unknown): { status: number; message: string } {
-  const message =
-    err instanceof Error ? err.message : "An unexpected server error occurred.";
-  const statusMatch = /\b(400|401|403|404|429|500|503)\b/.exec(message);
-  const status = statusMatch ? Number(statusMatch[1]) : 500;
-  return { status, message };
+  const errObj = err as { status?: number; statusCode?: number; message?: string };
+  const rawMessage =
+    err instanceof Error
+      ? err.message
+      : typeof errObj?.message === "string"
+        ? errObj.message
+        : "An unexpected server error occurred.";
+  const statusMatch = /\b(400|401|403|404|429|500|503)\b/.exec(rawMessage);
+  const status =
+    typeof errObj?.status === "number"
+      ? errObj.status
+      : typeof errObj?.statusCode === "number"
+        ? errObj.statusCode
+        : statusMatch
+          ? Number(statusMatch[1])
+          : 500;
+
+  if (status === 429) {
+    return {
+      status,
+      message:
+        "Rate limit or quota reached for this model/feature. Try switching to Gemini 3.5 Flash Lite in Settings or check your API key tier in Settings > Secrets.",
+    };
+  }
+  if (status === 401 || status === 403) {
+    return {
+      status,
+      message:
+        "API key permission denied. Please verify GEMINI_API_KEY in Settings > Secrets.",
+    };
+  }
+  return { status, message: rawMessage };
 }
+
+const ALLOWED_CHAT_MODELS = new Set([
+  "gemini-4-hydrogen",
+  "gemini-3.5-flash-lite",
+  "gemini-4-neon",
+  "gemini-4-carbon",
+]);
 
 async function startServer() {
   const app = express();
@@ -134,14 +168,17 @@ async function startServer() {
     res.setHeader("Content-Type", "text/event-stream");
     res.setHeader("Cache-Control", "no-cache");
     res.setHeader("Connection", "keep-alive");
+    res.flushHeaders?.();
 
     let closed = false;
-    req.on("close", () => {
-      closed = true;
+    res.on("close", () => {
+      if (!res.writableEnded) {
+        closed = true;
+      }
     });
 
     const sendEvent = (payload: unknown) => {
-      if (!closed) {
+      if (!closed && !res.writableEnded) {
         res.write(`data: ${JSON.stringify(payload)}\n\n`);
       }
     };
@@ -154,24 +191,29 @@ async function startServer() {
 
       if (!safeInput.trim() && !userImage) {
         sendEvent({ error: "Message input or image is required." });
-        res.write("data: [DONE]\n\n");
-        res.end();
         return;
       }
 
       const { ai } = createClients();
       const isLocationQuery =
-        /near|location|restaurant|place|where|map|address/i.test(safeInput);
+        /\b(near|nearby|location|restaurant|cafe|coffee|hotel|place|where is|map|address|directions)\b/i.test(
+          safeInput
+        );
+      const needsWebSearch =
+        !isLocationQuery &&
+        /\b(latest|news|today|current|weather|price|stock|score|who won|recent|search|202\d)\b/i.test(
+          safeInput
+        );
 
-      const turns: any[] = [];
+      const steps: any[] = [];
       for (const msg of safeHistory) {
         if (!msg || typeof msg !== "object") continue;
-        const role = msg.role === "assistant" ? "model" : "user";
+        const stepType = msg.role === "assistant" ? "model_output" : "user_input";
         const contentBlocks: any[] = [];
         if (typeof msg.content === "string" && msg.content.trim()) {
           contentBlocks.push({ type: "text", text: msg.content });
         }
-        if (typeof msg.image === "string" && msg.image) {
+        if (typeof msg.image === "string" && msg.image && stepType === "user_input") {
           const parsed = parseDataUrl(msg.image);
           contentBlocks.push({
             type: "image",
@@ -182,7 +224,7 @@ async function startServer() {
         if (contentBlocks.length === 0) {
           contentBlocks.push({ type: "text", text: " " });
         }
-        turns.push({ role, content: contentBlocks });
+        steps.push({ type: stepType, content: contentBlocks });
       }
 
       const currentBlocks: any[] = [];
@@ -197,9 +239,11 @@ async function startServer() {
           data: parsed.data,
         });
       }
-      turns.push({ role: "user", content: currentBlocks });
+      steps.push({ type: "user_input", content: currentBlocks });
 
-      const tools: any[] = isLocationQuery
+      const interactionInput = steps.length === 1 ? currentBlocks : steps;
+
+      const tools: any[] | undefined = isLocationQuery
         ? [
             {
               type: "google_maps",
@@ -213,26 +257,43 @@ async function startServer() {
                 : {}),
             },
           ]
-        : [{ type: "google_search" }];
+        : needsWebSearch
+          ? [{ type: "google_search" }]
+          : undefined;
 
       const modelToUse =
-        preferredModel && typeof preferredModel === "string"
+        typeof preferredModel === "string" && ALLOWED_CHAT_MODELS.has(preferredModel)
           ? preferredModel
           : "gemini-4-hydrogen";
 
-      const stream = await ai.interactions.create({
-        model: modelToUse,
-        input: turns,
-        system_instruction:
-          "You are Lumina, a premium AI. Use markdown. If search or maps grounding is used, emphasize the findings and provide context.",
-        tools,
-        generation_config:
-          deepThink && !isLocationQuery
-            ? { thinking_level: "high" }
-            : undefined,
-        stream: true,
-        store: false,
-      });
+      const generationConfig =
+        !isLocationQuery && modelToUse.startsWith("gemini-4-")
+          ? { thinking_level: (deepThink ? "high" : "low") as "high" | "low" }
+          : undefined;
+
+      const runStream = async (withTools: any[] | undefined) =>
+        ai.interactions.create({
+          model: modelToUse,
+          input: interactionInput,
+          system_instruction:
+            "You are Lumina, a helpful and concise AI assistant. Use markdown where appropriate.",
+          ...(withTools ? { tools: withTools } : {}),
+          ...(generationConfig ? { generation_config: generationConfig } : {}),
+          stream: true,
+          store: false,
+        });
+
+      let stream: any;
+      try {
+        stream = await runStream(tools);
+      } catch (toolErr) {
+        const info = getHttpErrorInfo(toolErr);
+        if (tools && (info.status === 429 || info.status === 400)) {
+          stream = await runStream(undefined);
+        } else {
+          throw toolErr;
+        }
+      }
 
       const collectedGrounding: any[] = [];
       const seenUrls = new Set<string>();
@@ -286,14 +347,14 @@ async function startServer() {
         sendEvent({ grounding: { groundingChunks: collectedGrounding } });
       }
     } catch (err) {
-      console.error("Gemini Chat Stream Error:", err);
-      const { message } = getHttpErrorInfo(err);
+      const { status, message } = getHttpErrorInfo(err);
+      console.error(`Gemini Chat Stream Error (${status}): ${message}`);
       sendEvent({
-        text: "I've encountered a disruption. Please check your connection.",
+        text: message,
         error: message,
       });
     } finally {
-      if (!closed) {
+      if (!res.writableEnded) {
         res.write("data: [DONE]\n\n");
         res.end();
       }
@@ -329,8 +390,8 @@ async function startServer() {
 
       res.status(502).json({ error: "No image was generated." });
     } catch (err) {
-      console.error("Image Generation Error:", err);
       const { status, message } = getHttpErrorInfo(err);
+      console.error(`Image Generation Error (${status}): ${message}`);
       res.status(status).json({ error: message });
     }
   });
@@ -379,8 +440,8 @@ async function startServer() {
 
       res.status(502).json({ error: "No edited image was returned." });
     } catch (err) {
-      console.error("Image Edit Error:", err);
       const { status, message } = getHttpErrorInfo(err);
+      console.error(`Image Edit Error (${status}): ${message}`);
       res.status(status).json({ error: message });
     }
   });
@@ -460,8 +521,8 @@ async function startServer() {
       res.setHeader("Content-Type", contentType);
       res.send(videoBuffer);
     } catch (err) {
-      console.error("Video Generation Error:", err);
       const { status, message } = getHttpErrorInfo(err);
+      console.error(`Video Generation Error (${status}): ${message}`);
       res.status(status).json({ error: message });
     }
   });
@@ -505,8 +566,8 @@ async function startServer() {
 
       res.status(502).json({ error: "No audio output returned." });
     } catch (err) {
-      console.error("TTS Error:", err);
       const { status, message } = getHttpErrorInfo(err);
+      console.error(`TTS Error (${status}): ${message}`);
       res.status(status).json({ error: message });
     }
   });
