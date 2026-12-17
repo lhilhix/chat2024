@@ -3,6 +3,7 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { UserProfile, Message, Role } from '../types';
 import { GeminiService } from '../services/geminiService';
 import MessageBubble from './MessageBubble';
+import SettingsModal from './SettingsModal';
 
 interface Props {
   profile: UserProfile;
@@ -10,9 +11,11 @@ interface Props {
   setMessages: React.Dispatch<React.SetStateAction<Message[]>>;
   toggleTheme: () => void;
   clearChat: () => void;
+  onUpdateProfile: (updated: Partial<UserProfile>) => void;
+  onResetSession: () => void;
 }
 
-const ChatInterface: React.FC<Props> = ({ profile, messages, setMessages, toggleTheme, clearChat }) => {
+const ChatInterface: React.FC<Props> = ({ profile, messages, setMessages, toggleTheme, clearChat, onUpdateProfile, onResetSession }) => {
   const [inputValue, setInputValue] = useState('');
   const [isTyping, setIsTyping] = useState(false);
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
@@ -21,6 +24,7 @@ const ChatInterface: React.FC<Props> = ({ profile, messages, setMessages, toggle
   const [streamingContent, setStreamingContent] = useState<string>('');
   const [currentGrounding, setCurrentGrounding] = useState<any[]>([]);
   const [userLocation, setUserLocation] = useState<{ latitude: number, longitude: number } | undefined>(undefined);
+  const [showSettings, setShowSettings] = useState(false);
   
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -76,19 +80,25 @@ const ChatInterface: React.FC<Props> = ({ profile, messages, setMessages, toggle
     setCurrentGrounding([]);
 
     try {
-      const stream = GeminiService.streamChat(messages.concat(userMsg), currentInput, currentImage || undefined, deepThink, userLocation);
+      const stream = GeminiService.streamChat(messages, currentInput, currentImage || undefined, deepThink, userLocation, profile.preferredModel);
       let fullContent = '';
+      let latestGrounding: any[] = [];
       for await (const chunk of stream) {
-        fullContent += chunk.text;
-        setStreamingContent(fullContent);
-        if (chunk.grounding) setCurrentGrounding(chunk.grounding.groundingChunks || []);
+        if (chunk.text) {
+          fullContent += chunk.text;
+          setStreamingContent(fullContent);
+        }
+        if (chunk.grounding?.groundingChunks) {
+          latestGrounding = chunk.grounding.groundingChunks;
+          setCurrentGrounding(latestGrounding);
+        }
       }
       setMessages(prev => [...prev, { 
         id: `a-${Date.now()}`, 
         role: Role.ASSISTANT, 
-        content: fullContent, 
+        content: fullContent || "I've encountered a disruption. Please try again.", 
         timestamp: new Date(),
-        grounding: currentGrounding.length > 0 ? currentGrounding : undefined
+        grounding: latestGrounding.length > 0 ? latestGrounding : undefined
       }]);
       setStreamingContent('');
     } finally {
@@ -98,41 +108,68 @@ const ChatInterface: React.FC<Props> = ({ profile, messages, setMessages, toggle
 
   const handleImageGeneration = async (prompt: string) => {
     setIsGenerating('image');
-    const imageUrl = await GeminiService.generateImage(prompt);
-    if (imageUrl) {
-      setMessages(prev => [...prev, { 
-        id: `a-img-${Date.now()}`, role: Role.ASSISTANT, 
-        content: `Generated: "${prompt}"`, timestamp: new Date(), image: imageUrl 
+    try {
+      const imageUrl = await GeminiService.generateImage(prompt);
+      if (imageUrl) {
+        setMessages(prev => [...prev, { 
+          id: `a-img-${Date.now()}`, role: Role.ASSISTANT, 
+          content: `Generated: "${prompt}"`, timestamp: new Date(), image: imageUrl 
+        }]);
+      }
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : 'Unable to generate image.';
+      setMessages(prev => [...prev, {
+        id: `a-err-${Date.now()}`, role: Role.ASSISTANT,
+        content: `Image generation failed: ${message}`, timestamp: new Date()
       }]);
+    } finally {
+      setIsGenerating(null);
     }
-    setIsGenerating(null);
   };
 
   const handleImageEdit = async (image: string, prompt: string) => {
     setIsGenerating('edit');
-    const imageUrl = await GeminiService.editImage(image, prompt);
-    if (imageUrl) {
-      setMessages(prev => [...prev, { 
-        id: `a-edit-${Date.now()}`, role: Role.ASSISTANT, 
-        content: `Edited: "${prompt}"`, timestamp: new Date(), image: imageUrl 
+    try {
+      const imageUrl = await GeminiService.editImage(image, prompt);
+      if (imageUrl) {
+        setMessages(prev => [...prev, { 
+          id: `a-edit-${Date.now()}`, role: Role.ASSISTANT, 
+          content: `Edited: "${prompt}"`, timestamp: new Date(), image: imageUrl 
+        }]);
+      }
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : 'Unable to edit image.';
+      setMessages(prev => [...prev, {
+        id: `a-err-${Date.now()}`, role: Role.ASSISTANT,
+        content: `Image edit failed: ${message}`, timestamp: new Date()
       }]);
+    } finally {
+      setSelectedImage(null);
+      setIsGenerating(null);
     }
-    setSelectedImage(null);
-    setIsGenerating(null);
   };
 
   const handleVideoGeneration = async (prompt: string) => {
     if (!selectedImage) return;
     setIsGenerating('video');
-    const videoUrl = await GeminiService.generateVideo(selectedImage, prompt);
-    if (videoUrl) {
-      setMessages(prev => [...prev, { 
-        id: `a-vid-${Date.now()}`, role: Role.ASSISTANT, 
-        content: `Animation complete: "${prompt}"`, timestamp: new Date(), video: videoUrl 
+    try {
+      const videoUrl = await GeminiService.generateVideo(selectedImage, prompt);
+      if (videoUrl) {
+        setMessages(prev => [...prev, { 
+          id: `a-vid-${Date.now()}`, role: Role.ASSISTANT, 
+          content: `Animation complete: "${prompt}"`, timestamp: new Date(), video: videoUrl 
+        }]);
+      }
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : 'Unable to generate video.';
+      setMessages(prev => [...prev, {
+        id: `a-err-${Date.now()}`, role: Role.ASSISTANT,
+        content: `Video generation failed: ${message}`, timestamp: new Date()
       }]);
+    } finally {
+      setSelectedImage(null);
+      setIsGenerating(null);
     }
-    setSelectedImage(null);
-    setIsGenerating(null);
   };
 
   return (
@@ -153,9 +190,19 @@ const ChatInterface: React.FC<Props> = ({ profile, messages, setMessages, toggle
             <i className="fas fa-brain text-xs"></i><span className="text-xs font-bold uppercase tracking-tighter">Think</span>
           </button>
           <button onClick={toggleTheme} className="p-3 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-blue-500 transition-all"><i className={`fas ${profile.theme === 'light' ? 'fa-moon' : 'fa-sun'}`}></i></button>
-          <button onClick={clearChat} className="p-3 rounded-2xl hover:bg-rose-500/10 text-slate-400 hover:text-rose-500"><i className="fas fa-trash-can"></i></button>
+          <button onClick={() => setShowSettings(true)} className="p-3 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-blue-500 transition-all" title="Settings"><i className="fas fa-gear"></i></button>
+          <button onClick={clearChat} className="p-3 rounded-2xl hover:bg-rose-500/10 text-slate-400 hover:text-rose-500" title="Clear Chat"><i className="fas fa-trash-can"></i></button>
         </div>
       </header>
+
+      {showSettings && (
+        <SettingsModal 
+          profile={profile} 
+          onUpdateProfile={onUpdateProfile} 
+          onClose={() => setShowSettings(false)} 
+          onResetSession={onResetSession}
+        />
+      )}
 
       <div ref={containerRef} className="flex-1 overflow-y-auto px-6 md:px-12 py-8 space-y-8 custom-scrollbar">
         {messages.length === 0 && !streamingContent && (

@@ -49,6 +49,15 @@ const App: React.FC = () => {
     setProfile(prev => ({ ...prev, theme: prev.theme === 'light' ? 'dark' : 'light' }));
   }, []);
 
+  const handleUpdateProfile = useCallback((updated: Partial<UserProfile>) => {
+    setProfile(prev => ({ ...prev, ...updated }));
+  }, []);
+
+  const handleResetSession = useCallback(() => {
+    setProfile(prev => ({ ...prev, isAuth: false, username: '' }));
+    setStep(AppStep.SECRET_KEY);
+  }, []);
+
   const clearChat = useCallback(() => {
     setMessages([]);
     localStorage.removeItem('lumina_messages');
@@ -79,6 +88,8 @@ const App: React.FC = () => {
             setMessages={setMessages} 
             toggleTheme={toggleTheme}
             clearChat={clearChat}
+            onUpdateProfile={handleUpdateProfile}
+            onResetSession={handleResetSession}
           />
         )}
       </div>

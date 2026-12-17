@@ -20,6 +20,7 @@ export interface UserProfile {
   avatar: string;
   isAuth: boolean;
   theme: 'light' | 'dark';
+  preferredModel?: string;
 }
 
 export enum AppStep {

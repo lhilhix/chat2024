@@ -1,198 +1,207 @@
+import { Message } from "../types";
 
-import { GoogleGenAI, Modality } from "@google/genai";
-import { Message, Role } from "../types";
-
-const getAI = () => new GoogleGenAI({ apiKey: process.env.API_KEY || '' });
+export interface StreamChunk {
+  text: string;
+  grounding?: {
+    groundingChunks?: any[];
+  };
+  error?: string;
+}
 
 export class GeminiService {
   /**
-   * Generates content with optional Maps and Search Grounding.
+   * Streams chat responses from the server-side Gemini endpoint with Search & Maps grounding.
    */
   static async *streamChat(
-    history: Message[], 
-    userInput: string, 
-    userImage?: string, 
+    history: Message[],
+    userInput: string,
+    userImage?: string,
     deepThink: boolean = false,
-    location?: { latitude: number, longitude: number }
-  ) {
-    const ai = getAI();
-    // Use gemini-2.5-flash-lite-latest for location queries as Maps grounding is supported in Gemini 2.5 series.
-    const isLocationQuery = /near|location|restaurant|place|where|map|address/i.test(userInput);
-    const model = isLocationQuery ? 'gemini-2.5-flash-lite-latest' : (deepThink ? 'gemini-3-pro-preview' : 'gemini-3-flash-preview');
-    
-    const currentParts: any[] = [];
-    if (userInput.trim()) currentParts.push({ text: userInput.trim() });
-
-    if (userImage) {
-      const [mimeInfo, base64Data] = userImage.split(';base64,');
-      currentParts.push({
-        inlineData: {
-          mimeType: mimeInfo.split(':')[1] || 'image/png',
-          data: base64Data,
-        },
-      });
-    }
-
-    const contents = history.map(msg => ({
-      role: msg.role === Role.ASSISTANT ? 'model' : 'user',
-      parts: [
-        { text: msg.content || " " },
-        ...(msg.image ? [{
-          inlineData: {
-            mimeType: 'image/png',
-            data: msg.image.includes('base64,') ? msg.image.split('base64,')[1] : msg.image
-          }
-        }] : [])
-      ]
+    location?: { latitude: number; longitude: number },
+    preferredModel?: string
+  ): AsyncGenerator<StreamChunk, void, unknown> {
+    const cleanHistory = history.map((msg) => ({
+      role: msg.role,
+      content: msg.content,
+      image: msg.image,
     }));
 
-    contents.push({ role: 'user', parts: currentParts });
-
     try {
-      const responseStream = await ai.models.generateContentStream({
-        model,
-        contents,
-        config: {
-          systemInstruction: "You are Lumina, a premium AI. Use markdown. If search or maps grounding is used, emphasize the findings and provide context.",
-          thinkingConfig: (deepThink && !isLocationQuery) ? { thinkingBudget: 16000 } : undefined,
-          // googleMaps may be used with googleSearch. For non-location queries, we enable googleSearch for better information.
-          tools: isLocationQuery ? [{ googleMaps: {} }, { googleSearch: {} }] : [{ googleSearch: {} }],
-          toolConfig: (isLocationQuery && location) ? {
-            retrievalConfig: {
-              latLng: { latitude: location.latitude, longitude: location.longitude }
-            }
-          } : undefined
-        }
+      const response = await fetch("/api/chat/stream", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          history: cleanHistory,
+          userInput,
+          userImage,
+          deepThink,
+          location,
+          preferredModel,
+        }),
       });
 
-      for await (const chunk of responseStream) {
-        if (chunk.text) yield { text: chunk.text, grounding: chunk.candidates?.[0]?.groundingMetadata };
+      if (!response.ok || !response.body) {
+        const errData = await response.json().catch(() => ({}));
+        yield {
+          text:
+            errData.error ||
+            "I've encountered a disruption. Please check your connection.",
+          error: errData.error,
+        };
+        return;
       }
-    } catch (error: any) {
-      console.error("Gemini Error:", error);
-      yield { text: "I've encountered a disruption. Please check your connection." };
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() ?? "";
+
+        for (const rawLine of lines) {
+          const line = rawLine.trim();
+          if (!line.startsWith("data:")) continue;
+          const payload = line.slice(5).trim();
+          if (!payload || payload === "[DONE]") continue;
+
+          try {
+            const parsed = JSON.parse(payload);
+            yield {
+              text: parsed.text || "",
+              grounding: parsed.grounding,
+              error: parsed.error,
+            };
+          } catch {
+            // Ignore malformed SSE fragments
+          }
+        }
+      }
+    } catch (error: unknown) {
+      console.error("Chat Stream Client Error:", error);
+      yield {
+        text: "I've encountered a disruption. Please check your connection.",
+      };
     }
   }
 
   /**
-   * Edits an existing image based on a text prompt.
+   * Edits an existing image via the server-side Gemini endpoint.
    */
   static async editImage(image: string, prompt: string): Promise<string | null> {
-    const ai = getAI();
     try {
-      const [mimeInfo, base64Data] = image.split(';base64,');
-      const response = await ai.models.generateContent({
-        model: 'gemini-2.5-flash-image',
-        contents: {
-          parts: [
-            { inlineData: { data: base64Data, mimeType: mimeInfo.split(':')[1] } },
-            { text: prompt }
-          ]
-        }
+      const response = await fetch("/api/image/edit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ image, prompt }),
       });
-
-      for (const part of response.candidates[0].content.parts) {
-        if (part.inlineData) {
-          return `data:${part.inlineData.mimeType};base64,${part.inlineData.data}`;
-        }
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || "Failed to edit image.");
       }
-      return null;
+      return data.imageUrl || null;
     } catch (error) {
       console.error("Image Edit Error:", error);
-      return null;
+      throw error;
     }
   }
 
   /**
-   * Generates a video using Veo 3.1.
+   * Generates a video via the server-side Gemini endpoint.
    */
-  static async generateVideo(image: string, prompt: string, aspectRatio: '16:9' | '9:16' = '16:9'): Promise<string | null> {
-    const ai = getAI();
+  static async generateVideo(
+    image: string,
+    prompt: string,
+    aspectRatio: "16:9" | "9:16" = "16:9"
+  ): Promise<string | null> {
     try {
-      const [mimeInfo, base64Data] = image.split(';base64,');
-      let operation = await ai.models.generateVideos({
-        model: 'veo-3.1-fast-generate-preview',
-        prompt,
-        image: {
-          imageBytes: base64Data,
-          mimeType: mimeInfo.split(':')[1] || 'image/png',
-        },
-        config: {
-          numberOfVideos: 1,
-          resolution: '720p',
-          aspectRatio
-        }
+      const response = await fetch("/api/video/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ image, prompt, aspectRatio }),
       });
-
-      while (!operation.done) {
-        await new Promise(resolve => setTimeout(resolve, 5000));
-        operation = await ai.operations.getVideosOperation({ operation });
+      if (!response.ok) {
+        const errData = await response.json().catch(() => ({}));
+        throw new Error(errData.error || "Failed to generate video.");
       }
-
-      const downloadLink = operation.response?.generatedVideos?.[0]?.video?.uri;
-      if (!downloadLink) return null;
-      
-      const response = await fetch(`${downloadLink}&key=${process.env.API_KEY}`);
       const blob = await response.blob();
       return URL.createObjectURL(blob);
     } catch (error) {
-      console.error("Veo Error:", error);
-      return null;
+      console.error("Video Generation Error:", error);
+      throw error;
     }
   }
 
   /**
-   * Generates a new image based on a prompt.
+   * Generates a new image via the server-side Gemini endpoint.
    */
   static async generateImage(prompt: string): Promise<string | null> {
-    const ai = getAI();
     try {
-      const response = await ai.models.generateContent({
-        model: 'gemini-2.5-flash-image',
-        contents: [{ parts: [{ text: prompt }] }],
-        config: { imageConfig: { aspectRatio: "1:1" } }
+      const response = await fetch("/api/image/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt }),
       });
-      for (const part of response.candidates[0].content.parts) {
-        if (part.inlineData) return `data:${part.inlineData.mimeType};base64,${part.inlineData.data}`;
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || "Failed to generate image.");
       }
-      return null;
-    } catch (error) { return null; }
+      return data.imageUrl || null;
+    } catch (error) {
+      console.error("Image Generation Error:", error);
+      throw error;
+    }
   }
 
   /**
-   * Generates raw PCM audio from text using Gemini TTS.
+   * Generates raw PCM audio from text via the server-side Gemini TTS endpoint.
    */
   static async generateAudio(text: string): Promise<Uint8Array | null> {
-    const ai = getAI();
     try {
-      const response = await ai.models.generateContent({
-        model: "gemini-2.5-flash-preview-tts",
-        contents: [{ parts: [{ text }] }],
-        config: {
-          responseModalities: [Modality.AUDIO],
-          speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Kore' } } },
-        },
+      const response = await fetch("/api/audio/tts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text }),
       });
-      const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
-      if (base64Audio) {
-        // Implementing base64 to Uint8Array manually as per guidelines.
-        const binaryString = atob(base64Audio);
-        const bytes = new Uint8Array(binaryString.length);
-        for (let i = 0; i < binaryString.length; i++) {
-          bytes[i] = binaryString.charCodeAt(i);
-        }
-        return bytes;
+      if (!response.ok) {
+        return null;
       }
+      const buffer = await response.arrayBuffer();
+      return new Uint8Array(buffer);
+    } catch (error) {
+      console.error("Audio Generation Error:", error);
       return null;
-    } catch (error) { return null; }
+    }
   }
 
   /**
    * Decodes raw PCM audio bytes to an AudioBuffer.
    */
-  static async decodeAudio(data: Uint8Array, ctx: AudioContext, sampleRate: number = 24000, numChannels: number = 1): Promise<AudioBuffer> {
-    const dataInt16 = new Int16Array(data.buffer);
-    const frameCount = dataInt16.length / numChannels;
+  static async decodeAudio(
+    data: Uint8Array,
+    ctx: AudioContext,
+    sampleRate: number = 24000,
+    numChannels: number = 1
+  ): Promise<AudioBuffer> {
+    // Strip 44-byte RIFF/WAV header if returned as WAV
+    const isWav =
+      data.byteLength > 44 &&
+      data[0] === 0x52 &&
+      data[1] === 0x49 &&
+      data[2] === 0x46 &&
+      data[3] === 0x46;
+    const pcmBytes = isWav ? data.subarray(44) : data;
+    const sampleCount = Math.floor(pcmBytes.byteLength / 2);
+    const dataInt16 = new Int16Array(
+      pcmBytes.buffer,
+      pcmBytes.byteOffset,
+      sampleCount
+    );
+    const frameCount = Math.floor(dataInt16.length / numChannels);
     const buffer = ctx.createBuffer(numChannels, frameCount, sampleRate);
 
     for (let channel = 0; channel < numChannels; channel++) {
