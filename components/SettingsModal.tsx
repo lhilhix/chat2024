@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { UserProfile } from '../types';
+import { generateGeometricAvatar } from '../utils/avatar';
 
 interface Props {
   profile: UserProfile;
@@ -8,10 +9,40 @@ interface Props {
   onResetSession: () => void;
 }
 
-const SettingsModal: React.FC<Props> = ({ profile, onUpdateProfile, onClose, onResetSession }) => {
+const MODEL_OPTIONS = [
+  {
+    id: 'gemini-4-hydrogen',
+    name: 'Gemini 4 Hydrogen',
+    subtitle: 'Balanced speed & reasoning',
+  },
+  {
+    id: 'gemini-3.5-flash-lite',
+    name: 'Gemini 3.5 Flash Lite',
+    subtitle: 'Low-latency everyday tasks',
+  },
+  {
+    id: 'gemini-4-neon',
+    name: 'Gemini 4 Neon',
+    subtitle: 'Complex coding & math',
+  },
+  {
+    id: 'gemini-4-carbon',
+    name: 'Gemini 4 Carbon',
+    subtitle: 'Deep architectural analysis',
+  },
+];
+
+const SettingsModal: React.FC<Props> = ({
+  profile,
+  onUpdateProfile,
+  onClose,
+  onResetSession,
+}) => {
   const [username, setUsername] = useState(profile.username);
   const [avatar, setAvatar] = useState(profile.avatar);
-  const [preferredModel, setPreferredModel] = useState(profile.preferredModel || 'gemini-4-hydrogen');
+  const [preferredModel, setPreferredModel] = useState(
+    profile.preferredModel || 'gemini-4-hydrogen'
+  );
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
@@ -24,101 +55,153 @@ const SettingsModal: React.FC<Props> = ({ profile, onUpdateProfile, onClose, onR
   };
 
   const randomizeAvatar = () => {
-    setAvatar(`https://picsum.photos/seed/${Math.random()}/100/100`);
+    setAvatar(generateGeometricAvatar(Date.now() + Math.random()));
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-md animate-in fade-in duration-300 p-4">
-      <div className="w-full max-w-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-[2.5rem] p-8 shadow-2xl relative animate-in zoom-in-95 duration-300 max-h-[90vh] overflow-y-auto custom-scrollbar">
-        <button 
-          onClick={onClose}
-          className="absolute top-6 right-6 w-10 h-10 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-rose-500 flex items-center justify-center transition-all"
-        >
-          <i className="fas fa-times"></i>
-        </button>
-
-        <div className="flex items-center gap-4 mb-6">
-          <div className="w-12 h-12 bg-blue-500/10 dark:bg-blue-600/20 text-blue-500 rounded-2xl flex items-center justify-center text-xl">
-            <i className="fas fa-sliders"></i>
-          </div>
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/60 backdrop-blur-sm p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="settings-modal-title"
+    >
+      <div className="w-full max-w-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl p-6 sm:p-8 shadow-xl relative max-h-[90vh] overflow-y-auto custom-scrollbar">
+        <div className="flex items-start justify-between gap-4 pb-5 border-b border-zinc-100 dark:border-zinc-800">
           <div>
-            <h2 className="text-xl font-bold text-slate-900 dark:text-white">Model & Profile Settings</h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">Configure AI model selection and user preferences</p>
+            <h2
+              id="settings-modal-title"
+              className="text-xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-50"
+            >
+              Settings
+            </h2>
+            <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-0.5">
+              Manage your profile, default Gemini model, and workspace preferences.
+            </p>
           </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close settings"
+            className="w-9 h-9 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 flex items-center justify-center transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+          >
+            <i className="fas fa-times text-sm" aria-hidden="true"></i>
+          </button>
         </div>
 
-        <form onSubmit={handleSave} className="space-y-6">
-          <div className="flex items-center gap-6 p-4 bg-slate-50 dark:bg-slate-950/50 rounded-2xl border border-slate-200 dark:border-slate-800">
-            <img src={avatar} alt="Avatar preview" className="w-16 h-16 rounded-2xl object-cover ring-2 ring-blue-500/30" />
-            <div className="flex-1">
-              <label className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider block mb-2">Avatar</label>
-              <button 
-                type="button" 
-                onClick={randomizeAvatar}
-                className="px-4 py-2 bg-slate-200 dark:bg-slate-800 hover:bg-blue-600 hover:text-white text-slate-700 dark:text-slate-200 rounded-xl text-xs font-bold transition-all flex items-center gap-2"
-              >
-                <i className="fas fa-shuffle"></i> Randomize Avatar
-              </button>
-            </div>
-          </div>
-
-          <div>
-            <label className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider block mb-2">Username / Handle</label>
-            <input 
-              type="text"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white rounded-2xl px-4 py-3 focus:ring-2 focus:ring-blue-500 outline-none transition-all text-sm font-medium"
-              required
+        <form onSubmit={handleSave} className="space-y-6 mt-6">
+          {/* Profile row */}
+          <div className="flex items-center gap-4">
+            <img
+              src={avatar}
+              referrerPolicy="no-referrer"
+              alt="Avatar preview"
+              className="w-14 h-14 rounded-xl object-cover border border-zinc-200 dark:border-zinc-800 shrink-0"
             />
-          </div>
-
-          <div>
-            <label className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider block mb-2">Default Gemini Model</label>
-            <select
-              value={preferredModel}
-              onChange={(e) => setPreferredModel(e.target.value)}
-              className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white rounded-2xl px-4 py-3 focus:ring-2 focus:ring-blue-500 outline-none transition-all text-sm font-medium"
-            >
-              <option value="gemini-4-hydrogen">Gemini 4 Hydrogen (Recommended)</option>
-              <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash Lite (Fast & Efficient)</option>
-              <option value="gemini-4-neon">Gemini 4 Neon (Advanced Reasoning & Coding)</option>
-              <option value="gemini-4-carbon">Gemini 4 Carbon (Deep Reasoning & Analysis)</option>
-            </select>
-          </div>
-
-          <div className="p-4 bg-blue-500/5 dark:bg-blue-950/20 rounded-2xl border border-blue-500/20 space-y-2">
-            <div className="flex items-center gap-2 text-xs font-bold text-blue-600 dark:text-blue-400 uppercase tracking-wider">
-              <i className="fas fa-key"></i> API Key & Secrets Configuration
+            <div className="flex-1 min-w-0">
+              <label
+                htmlFor="settings-username"
+                className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1.5"
+              >
+                Display Name
+              </label>
+              <div className="flex items-center gap-2">
+                <input
+                  id="settings-username"
+                  type="text"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  className="flex-1 min-w-0 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-zinc-900 dark:text-zinc-100 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus:border-indigo-500 transition-colors"
+                  required
+                />
+                <button
+                  type="button"
+                  onClick={randomizeAvatar}
+                  className="min-h-[40px] px-3.5 py-2 bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-200 rounded-xl text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1.5"
+                >
+                  <i className="fas fa-shuffle" aria-hidden="true"></i>
+                  <span>New Avatar</span>
+                </button>
+              </div>
             </div>
-            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-              Your Gemini API key is securely managed via server-side environment variables. You can view or update your attached API key anytime in the <span className="font-bold text-blue-500">Settings &gt; Secrets</span> panel.
+          </div>
+
+          {/* Model selection */}
+          <div>
+            <span className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-2">
+              Default Gemini Model
+            </span>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {MODEL_OPTIONS.map((model) => {
+                const isSelected = preferredModel === model.id;
+                return (
+                  <button
+                    key={model.id}
+                    type="button"
+                    onClick={() => setPreferredModel(model.id)}
+                    className={`text-left p-3.5 rounded-xl border transition-all duration-150 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+                      isSelected
+                        ? 'bg-indigo-50/70 dark:bg-indigo-500/10 border-indigo-500 text-zinc-900 dark:text-zinc-50'
+                        : 'bg-zinc-50 dark:bg-zinc-950/60 border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:border-zinc-300 dark:hover:border-zinc-700'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-medium truncate">{model.name}</span>
+                      {isSelected && (
+                        <i
+                          className="fas fa-check text-xs text-indigo-600 dark:text-indigo-400 shrink-0"
+                          aria-hidden="true"
+                        ></i>
+                      )}
+                    </div>
+                    <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 truncate">
+                      {model.subtitle}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* API Key & Secrets notice */}
+          <div className="p-4 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800">
+            <div className="text-xs font-semibold text-zinc-800 dark:text-zinc-200 mb-1">
+              API Key &amp; Secrets
+            </div>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
+              Gemini API requests are routed securely through the server. Manage your attached{' '}
+              <code className="font-mono text-zinc-700 dark:text-zinc-300">GEMINI_API_KEY</code>{' '}
+              in the platform&apos;s <span className="font-medium text-zinc-800 dark:text-zinc-200">Settings &gt; Secrets</span> panel.
             </p>
           </div>
 
-          <div className="flex items-center justify-between pt-4 border-t border-slate-200 dark:border-slate-800">
-            <button 
+          {/* Footer actions */}
+          <div className="flex items-center justify-between pt-4 border-t border-zinc-100 dark:border-zinc-800 gap-3">
+            <button
               type="button"
               onClick={() => {
-                if (window.confirm("Are you sure you want to lock the terminal and reset session?")) {
+                if (
+                  window.confirm(
+                    'Are you sure you want to lock the workspace and reset your session?'
+                  )
+                ) {
                   onResetSession();
                 }
               }}
-              className="px-4 py-2.5 rounded-xl bg-rose-500/10 text-rose-500 hover:bg-rose-500 hover:text-white text-xs font-bold transition-all"
+              className="min-h-[40px] px-4 py-2 rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-400 hover:bg-rose-500 hover:text-white text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              Lock Terminal
+              Lock Workspace
             </button>
-            <div className="flex gap-2">
-              <button 
+            <div className="flex items-center gap-2">
+              <button
                 type="button"
                 onClick={onClose}
-                className="px-5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-bold transition-all"
+                className="min-h-[40px] px-4 py-2 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 Cancel
               </button>
-              <button 
+              <button
                 type="submit"
-                className="px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold shadow-lg shadow-blue-500/25 transition-all"
+                className="min-h-[40px] px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
               >
                 Save Changes
               </button>

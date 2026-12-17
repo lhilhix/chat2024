@@ -1,5 +1,4 @@
-
-import React, { useMemo, useState, useRef, useEffect } from 'react';
+import React, { useMemo, useState, useRef } from 'react';
 import { Message, Role, UserProfile } from '../types';
 import { GeminiService } from '../services/geminiService';
 
@@ -13,18 +12,50 @@ const CodeBlock: React.FC<{ code: string; language: string }> = ({ code, languag
   const [copied, setCopied] = useState(false);
   const highlightedCode = useMemo(() => {
     if ((window as any).Prism && (window as any).Prism.languages[language]) {
-      return (window as any).Prism.highlight(code, (window as any).Prism.languages[language], language);
+      return (window as any).Prism.highlight(
+        code,
+        (window as any).Prism.languages[language],
+        language
+      );
     }
-    return code.replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m] || m));
+    return code.replace(
+      /[&<>"']/g,
+      (m) =>
+        ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[
+          m
+        ] || m)
+    );
   }, [code, language]);
 
   return (
-    <div className="my-5 rounded-2xl overflow-hidden bg-[#0d1117] border border-slate-800 shadow-xl group/code">
-      <div className="flex items-center justify-between px-5 py-2.5 bg-slate-900/50 border-b border-slate-800 backdrop-blur-sm">
-        <span className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">{language || 'code'}</span>
-        <button onClick={() => { navigator.clipboard.writeText(code); setCopied(true); setTimeout(() => setCopied(false), 2000); }} className={`text-xs flex items-center gap-1.5 ${copied ? 'text-emerald-400' : 'text-slate-400 hover:text-white'}`}><i className={`fas ${copied ? 'fa-check' : 'fa-copy'}`}></i> {copied ? 'Copied' : 'Copy'}</button>
+    <div className="my-4 rounded-xl overflow-hidden bg-zinc-950 border border-zinc-800">
+      <div className="flex items-center justify-between px-4 py-2 bg-zinc-900 border-b border-zinc-800">
+        <span className="text-[11px] font-mono font-medium text-zinc-400">
+          {language || 'code'}
+        </span>
+        <button
+          type="button"
+          onClick={() => {
+            navigator.clipboard.writeText(code);
+            setCopied(true);
+            setTimeout(() => setCopied(false), 2000);
+          }}
+          className={`text-xs font-medium flex items-center gap-1.5 px-2 py-1 rounded-md transition-colors cursor-pointer ${
+            copied
+              ? 'text-emerald-400 bg-emerald-500/10'
+              : 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800'
+          }`}
+        >
+          <i className={`fas ${copied ? 'fa-check' : 'fa-copy'}`} aria-hidden="true"></i>
+          <span>{copied ? 'Copied' : 'Copy'}</span>
+        </button>
       </div>
-      <pre className="p-5 overflow-x-auto custom-scrollbar"><code className={`language-${language} text-sm`} dangerouslySetInnerHTML={{ __html: highlightedCode }} /></pre>
+      <pre className="p-4 overflow-x-auto custom-scrollbar">
+        <code
+          className={`language-${language} text-[13px] leading-relaxed`}
+          dangerouslySetInnerHTML={{ __html: highlightedCode }}
+        />
+      </pre>
     </div>
   );
 };
@@ -36,19 +67,54 @@ const InlineMarkdown: React.FC<{ text: string }> = ({ text }) => {
     <>
       {segments.map((segment, i) => {
         if (!segment) return null;
-        if (segment.startsWith('**') && segment.endsWith('**')) return <strong key={i} className="font-bold text-slate-900 dark:text-white">{segment.slice(2, -2)}</strong>;
-        if (segment.startsWith('*') && segment.endsWith('*')) return <em key={i} className="italic">{segment.slice(1, -1)}</em>;
-        if (segment.startsWith('`') && segment.endsWith('`')) return <code key={i} className="bg-slate-200/50 dark:bg-slate-700/50 px-1.5 py-0.5 rounded-md text-blue-600 dark:text-blue-300 fira-code text-[0.9em]">{segment.slice(1, -1)}</code>;
-        if (segment.startsWith('http')) return <a key={i} href={segment} target="_blank" rel="noopener noreferrer" className="text-blue-500 hover:text-blue-600 underline underline-offset-2 transition-colors">{segment}</a>;
+        if (segment.startsWith('**') && segment.endsWith('**')) {
+          return (
+            <strong key={i} className="font-semibold text-zinc-950 dark:text-zinc-50">
+              {segment.slice(2, -2)}
+            </strong>
+          );
+        }
+        if (segment.startsWith('*') && segment.endsWith('*')) {
+          return (
+            <em key={i} className="italic">
+              {segment.slice(1, -1)}
+            </em>
+          );
+        }
+        if (segment.startsWith('`') && segment.endsWith('`')) {
+          return (
+            <code
+              key={i}
+              className="bg-zinc-200/70 dark:bg-zinc-800 px-1.5 py-0.5 rounded text-indigo-600 dark:text-indigo-300 font-mono text-[0.875em]"
+            >
+              {segment.slice(1, -1)}
+            </code>
+          );
+        }
+        if (segment.startsWith('http')) {
+          return (
+            <a
+              key={i}
+              href={segment}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-indigo-600 dark:text-indigo-400 hover:underline underline-offset-2 break-all"
+            >
+              {segment}
+            </a>
+          );
+        }
         return segment;
       })}
     </>
   );
 };
 
-const MessageBubble: React.FC<Props> = ({ message, profile }) => {
+const MessageBubble: React.FC<Props> = ({ message }) => {
   const isUser = message.role === Role.USER;
-  const [playbackState, setPlaybackState] = useState<'idle' | 'loading' | 'playing' | 'paused'>('idle');
+  const [playbackState, setPlaybackState] = useState<
+    'idle' | 'loading' | 'playing' | 'paused'
+  >('idle');
   const audioContextRef = useRef<AudioContext | null>(null);
   const sourceNodeRef = useRef<AudioBufferSourceNode | null>(null);
   const audioBufferRef = useRef<AudioBuffer | null>(null);
@@ -56,21 +122,27 @@ const MessageBubble: React.FC<Props> = ({ message, profile }) => {
   const offsetRef = useRef<number>(0);
 
   const handlePlayPause = async () => {
-    if (!audioContextRef.current) audioContextRef.current = new (window.AudioContext || (window as any).webkitAudioContext)({ sampleRate: 24000 });
+    if (!audioContextRef.current) {
+      audioContextRef.current = new (window.AudioContext ||
+        (window as any).webkitAudioContext)({ sampleRate: 24000 });
+    }
     const ctx = audioContextRef.current;
     if (playbackState === 'idle') {
       setPlaybackState('loading');
       const audioData = await GeminiService.generateAudio(message.content);
       if (audioData) {
-        // Fixed: decodeAudio is now implemented in GeminiService
         audioBufferRef.current = await GeminiService.decodeAudio(audioData, ctx);
         startPlayback(0);
-      } else setPlaybackState('idle');
+      } else {
+        setPlaybackState('idle');
+      }
     } else if (playbackState === 'playing') {
       offsetRef.current += ctx.currentTime - startTimeRef.current;
       sourceNodeRef.current?.stop();
       setPlaybackState('paused');
-    } else startPlayback(offsetRef.current);
+    } else {
+      startPlayback(offsetRef.current);
+    }
   };
 
   const startPlayback = (offset: number) => {
@@ -78,7 +150,12 @@ const MessageBubble: React.FC<Props> = ({ message, profile }) => {
     const source = audioContextRef.current.createBufferSource();
     source.buffer = audioBufferRef.current;
     source.connect(audioContextRef.current.destination);
-    source.onended = () => { if (sourceNodeRef.current === source) { setPlaybackState('idle'); offsetRef.current = 0; } };
+    source.onended = () => {
+      if (sourceNodeRef.current === source) {
+        setPlaybackState('idle');
+        offsetRef.current = 0;
+      }
+    };
     sourceNodeRef.current = source;
     startTimeRef.current = audioContextRef.current.currentTime;
     source.start(0, offset);
@@ -87,38 +164,123 @@ const MessageBubble: React.FC<Props> = ({ message, profile }) => {
 
   const renderContent = () => {
     const parts = message.content.split(/```(\w+)?\n([\s\S]*?)```/g);
-    if (parts.length === 1) return <div className="leading-relaxed"><InlineMarkdown text={message.content} /></div>;
+    if (parts.length === 1) {
+      return (
+        <div className="leading-relaxed whitespace-pre-wrap">{<InlineMarkdown text={message.content} />}</div>
+      );
+    }
     const results = [];
     for (let i = 0; i < parts.length; i++) {
-      if (i % 3 === 0) results.push(<div key={i} className="mb-4 last:mb-0"><InlineMarkdown text={parts[i]} /></div>);
-      else if (i % 3 === 1) results.push(<CodeBlock key={i} language={parts[i] || 'js'} code={parts[i+1]?.trim() || ''} />);
+      if (i % 3 === 0 && parts[i]) {
+        results.push(
+          <div key={i} className="mb-3 last:mb-0 leading-relaxed whitespace-pre-wrap">
+            <InlineMarkdown text={parts[i]} />
+          </div>
+        );
+      } else if (i % 3 === 1) {
+        results.push(
+          <CodeBlock key={i} language={parts[i] || 'js'} code={parts[i + 1]?.trim() || ''} />
+        );
+      }
     }
     return results;
   };
 
+  const formattedTime = useMemo(() => {
+    try {
+      return new Intl.DateTimeFormat(undefined, {
+        hour: '2-digit',
+        minute: '2-digit',
+      }).format(new Date(message.timestamp));
+    } catch {
+      return '';
+    }
+  }, [message.timestamp]);
+
   return (
-    <div className={`flex w-full ${isUser ? 'justify-end' : 'justify-start'} animate-in fade-in slide-in-from-bottom-2`}>
-      <div className={`flex flex-col max-w-[90%] md:max-w-[80%] ${isUser ? 'items-end' : 'items-start'} space-y-2`}>
-        {!isUser && <div className="flex items-center gap-2 ml-1"><div className="w-6 h-6 bg-blue-600 rounded-lg flex items-center justify-center text-[10px] text-white shadow-lg"><i className="fas fa-sparkles"></i></div><span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Lumina AI</span></div>}
+    <div className={`flex w-full ${isUser ? 'justify-end' : 'justify-start'}`}>
+      <div
+        className={`flex flex-col max-w-[92%] md:max-w-[82%] ${
+          isUser ? 'items-end' : 'items-start'
+        } gap-1.5`}
+      >
+        {!isUser && (
+          <div className="flex items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400 px-1">
+            <span className="font-semibold text-zinc-800 dark:text-zinc-200">Lumina</span>
+            {formattedTime && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="tabular-nums">{formattedTime}</span>
+              </>
+            )}
+          </div>
+        )}
+
         <div className="flex items-end gap-2 group/message">
-          <div className={`relative group px-6 py-4 rounded-[2rem] transition-all ${isUser ? 'bg-slate-900 dark:bg-blue-600 text-white rounded-tr-sm shadow-xl' : 'bg-white/90 dark:bg-slate-800/90 text-slate-800 dark:text-slate-100 rounded-tl-sm shadow-sm border border-slate-200 dark:border-slate-700'}`}>
-            {message.image && <div className="mb-4 rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-700 shadow-sm bg-slate-50 dark:bg-slate-900/50"><img src={message.image} className="w-full max-h-[500px] object-contain" alt="Result" /></div>}
-            {message.video && <div className="mb-4 rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-700 shadow-xl bg-black"><video src={message.video} controls className="w-full aspect-video" autoPlay loop muted /></div>}
-            <div className="text-sm md:text-base">{renderContent()}</div>
-            {message.grounding && (
-              <div className="mt-4 pt-4 border-t border-slate-200 dark:border-slate-700 flex flex-wrap gap-2">
+          <div
+            className={`px-5 py-3.5 rounded-2xl transition-colors ${
+              isUser
+                ? 'bg-zinc-900 dark:bg-indigo-600 text-white rounded-br-sm'
+                : 'bg-zinc-50 dark:bg-zinc-950/70 text-zinc-800 dark:text-zinc-200 border border-zinc-200/90 dark:border-zinc-800 rounded-tl-sm'
+            }`}
+          >
+            {message.image && (
+              <div className="mb-3 rounded-xl overflow-hidden border border-zinc-200 dark:border-zinc-800 bg-zinc-100 dark:bg-zinc-900">
+                <img
+                  src={message.image}
+                  referrerPolicy="no-referrer"
+                  className="w-full max-h-[460px] object-contain"
+                  alt="Message attachment"
+                />
+              </div>
+            )}
+            {message.video && (
+              <div className="mb-3 rounded-xl overflow-hidden border border-zinc-200 dark:border-zinc-800 bg-black">
+                <video
+                  src={message.video}
+                  controls
+                  className="w-full aspect-video"
+                  autoPlay
+                  loop
+                  muted
+                />
+              </div>
+            )}
+
+            <div className="text-[15px] leading-relaxed">{renderContent()}</div>
+
+            {message.grounding && message.grounding.length > 0 && (
+              <div className="mt-4 pt-3 border-t border-zinc-200/80 dark:border-zinc-800 flex flex-wrap gap-2">
                 {message.grounding.map((chunk: any, i: number) => {
                   if (chunk.maps) {
                     return (
-                      <a key={`maps-${i}`} href={chunk.maps.uri} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 px-3 py-1.5 bg-blue-500/10 text-blue-600 dark:text-blue-400 rounded-xl text-xs font-bold border border-blue-500/20 hover:bg-blue-500/20 transition-all">
-                        <i className="fas fa-location-dot"></i> {chunk.maps.title || "View on Maps"}
+                      <a
+                        key={`maps-${i}`}
+                        href={chunk.maps.uri}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 rounded-lg text-xs font-medium border border-zinc-200 dark:border-zinc-800 hover:border-indigo-400 dark:hover:border-indigo-500 transition-colors"
+                      >
+                        <i className="fas fa-location-dot text-indigo-500" aria-hidden="true"></i>
+                        <span className="truncate max-w-[200px]">
+                          {chunk.maps.title || 'View on Maps'}
+                        </span>
                       </a>
                     );
                   }
                   if (chunk.web) {
                     return (
-                      <a key={`web-${i}`} href={chunk.web.uri} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 px-3 py-1.5 bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 rounded-xl text-xs font-bold border border-indigo-500/20 hover:bg-indigo-500/20 transition-all">
-                        <i className="fas fa-globe"></i> {chunk.web.title || "Search Source"}
+                      <a
+                        key={`web-${i}`}
+                        href={chunk.web.uri}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 rounded-lg text-xs font-medium border border-zinc-200 dark:border-zinc-800 hover:border-indigo-400 dark:hover:border-indigo-500 transition-colors"
+                      >
+                        <i className="fas fa-globe text-indigo-500" aria-hidden="true"></i>
+                        <span className="truncate max-w-[200px]">
+                          {chunk.web.title || 'Search Source'}
+                        </span>
                       </a>
                     );
                   }
@@ -127,12 +289,28 @@ const MessageBubble: React.FC<Props> = ({ message, profile }) => {
               </div>
             )}
           </div>
+
           {!isUser && message.content && (
-            <div className="flex flex-col gap-1.5 opacity-0 group-hover/message:opacity-100 transition-all">
-              <button onClick={handlePlayPause} className={`w-9 h-9 rounded-full flex items-center justify-center transition-all shadow-lg border border-slate-200 dark:border-slate-700 ${playbackState === 'playing' ? 'bg-blue-600 text-white animate-pulse' : 'bg-white dark:bg-slate-800 text-slate-500'}`}>
-                {playbackState === 'loading' ? <i className="fas fa-circle-notch fa-spin text-xs"></i> : <i className={`fas ${playbackState === 'playing' ? 'fa-pause' : 'fa-play'} text-xs`}></i>}
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={handlePlayPause}
+              aria-label={playbackState === 'playing' ? 'Pause audio' : 'Read aloud'}
+              title={playbackState === 'playing' ? 'Pause audio' : 'Read aloud'}
+              className={`w-9 h-9 rounded-xl flex items-center justify-center border transition-all duration-150 shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+                playbackState === 'playing'
+                  ? 'bg-indigo-600 border-indigo-600 text-white'
+                  : 'bg-white dark:bg-zinc-900 border-zinc-200 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400 opacity-75 group-hover/message:opacity-100 hover:text-indigo-600 dark:hover:text-indigo-400'
+              }`}
+            >
+              {playbackState === 'loading' ? (
+                <i className="fas fa-circle-notch fa-spin text-xs" aria-hidden="true"></i>
+              ) : (
+                <i
+                  className={`fas ${playbackState === 'playing' ? 'fa-pause' : 'fa-volume-high'} text-xs`}
+                  aria-hidden="true"
+                ></i>
+              )}
+            </button>
           )}
         </div>
       </div>
