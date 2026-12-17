@@ -18,7 +18,8 @@ export class GeminiService {
     userImage?: string,
     deepThink: boolean = false,
     location?: { latitude: number; longitude: number },
-    preferredModel?: string
+    preferredModel?: string,
+    signal?: AbortSignal
   ): AsyncGenerator<StreamChunk, void, unknown> {
     const cleanHistory = history.map((msg) => ({
       role: msg.role,
@@ -38,6 +39,7 @@ export class GeminiService {
           location,
           preferredModel,
         }),
+        signal,
       });
 
       if (!response.ok || !response.body) {
@@ -56,6 +58,7 @@ export class GeminiService {
       let buffer = "";
 
       while (true) {
+        if (signal?.aborted) break;
         const { value, done } = await reader.read();
         if (done) break;
 
@@ -82,6 +85,12 @@ export class GeminiService {
         }
       }
     } catch (error: unknown) {
+      if (error instanceof DOMException && error.name === "AbortError") {
+        return;
+      }
+      if (signal?.aborted) {
+        return;
+      }
       console.error("Chat Stream Client Error:", error);
       yield {
         text: "I've encountered a disruption. Please check your connection.",

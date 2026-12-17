@@ -13,6 +13,7 @@ export interface Message {
   image?: string; // Base64 encoded image
   video?: string; // URL for generated video
   grounding?: any[]; // Grounding chunks from Google Search/Maps
+  bookmarked?: boolean;
 }
 
 export interface UserProfile {
